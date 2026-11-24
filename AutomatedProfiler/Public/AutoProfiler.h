@@ -52,16 +52,12 @@ public:
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	void StartScenario(int32 Index);
+	void StartScenario(int32 Index, int32 RepeatIndex, const FString& OutputDir);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float MoveSpeed = 500.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float WarmUpDuration = 5.f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FString CaptureDestination =  FString("");
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	FString Filename = FString("");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	int NumFrames = -1;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "1"))
@@ -85,7 +81,12 @@ private:
 	bool bCaptureCompleted = false;
 
 	int CurrentScenarioIndex = INDEX_NONE;
+	int CurrentRepeatIndex = INDEX_NONE;
 	bool bScenarioStarted = false;
+	
+	FString CaptureDestination =  FString("");
+	FString Filename = FString("");
+	
 
 
 	void SwitchPIECamera(UCameraComponent* CameraComponent);

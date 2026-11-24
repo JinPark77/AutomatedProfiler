@@ -44,7 +44,7 @@ public:
 	int32 NumRepeat = 1;
 	
 	bool bIsBenchmarkSessionRunning = false;
-	
+	FString SessionOutputDirectory;
 	
 private:
 	TMap<FString, FCVarSnapshot> OriginalCVarStates;
@@ -54,4 +54,5 @@ private:
 	void EndBenchmarkSession();
 	void SaveOriginalCVarStates(const AAutoProfiler& Profiler);
 	void RestoreOriginalCVarStates();
+	bool CreateSessionOutputDirectory();
 };

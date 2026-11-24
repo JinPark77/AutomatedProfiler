@@ -2,6 +2,9 @@
 
 
 #include "BenchmarkController.h"
+#include "Misc/Paths.h"
+#include "Misc/DateTime.h"
+#include "HAL/FileManager.h"
 #include "Editor.h"
 
 void UBenchmarkController::Initialize(FSubsystemCollectionBase& Collection)
@@ -26,6 +29,17 @@ void UBenchmarkController::StartBenchmarkSession(
 		return;
 	}
 
+	if (!CreateSessionOutputDirectory())
+	{
+		UE_LOG(
+			LogTemp,
+			Error,
+			TEXT("Failed to create benchmark output directory")
+		);
+
+		return;
+	}
+	
 	NumScenarios = Profiler->Scenarios.Num();
 	NumRepeat = FMath::Max(1, Profiler->RepeatScenarios);
 	TotalRuns = NumScenarios * NumRepeat;
@@ -122,7 +136,7 @@ void UBenchmarkController::OnProfilerReady(
 		TotalRuns
 	);
 
-	Profiler->StartScenario(ScenarioIndex);
+	Profiler->StartScenario(ScenarioIndex, RepeatIndex, SessionOutputDirectory);
 }
 
 void UBenchmarkController::EndBenchmarkSession()
@@ -193,4 +207,23 @@ void UBenchmarkController::RestoreOriginalCVarStates()
 
 		CVar->Set(*Snapshot.Value, ECVF_SetByConsole);
 	}
+}
+
+bool UBenchmarkController::CreateSessionOutputDirectory()
+{
+	const FString Timestamp =
+		FDateTime::Now().ToString(TEXT("%Y-%m-%d_%H-%M-%S"));
+
+	SessionOutputDirectory = FPaths::ConvertRelativePathToFull(
+		FPaths::Combine(
+			FPaths::ProfilingDir(),
+			TEXT("CSV"),
+			Timestamp
+		)
+	);
+
+	return IFileManager::Get().MakeDirectory(
+		*SessionOutputDirectory,
+		true
+	);
 }

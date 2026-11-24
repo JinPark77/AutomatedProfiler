@@ -52,7 +52,7 @@ void AAutoProfiler::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void AAutoProfiler::StartScenario(int32 Index)
+void AAutoProfiler::StartScenario(int32 Index, int32 RepeatIndex, const FString& OutputDir)
 {
 	if (bScenarioStarted)
 	{
@@ -65,6 +65,8 @@ void AAutoProfiler::StartScenario(int32 Index)
 	}
 
 	CurrentScenarioIndex = Index;
+	CurrentRepeatIndex = RepeatIndex;
+	CaptureDestination = OutputDir;
 
 	const FProfilerScenario& Scenario = Scenarios[CurrentScenarioIndex];
 
@@ -202,7 +204,21 @@ void AAutoProfiler::CaptureCSVProfile()
 	{
 		if (!Profiler->IsCapturing())
 		{
-			Profiler->BeginCapture(NumFrames, CaptureDestination, Filename);
+			FString CurrentName = Scenarios[CurrentScenarioIndex].ScenarioName;
+			FDateTime Now = FDateTime::Now();
+
+			FString DateStr = Now.ToString(TEXT("%Y-%m-%d"));
+			FString TimeStr = Now.ToString(TEXT("%H-%M-%S"));
+
+			FString FinalFileName = FString::Printf(
+				TEXT("%s_R%d_%s_%s.csv"),
+				*CurrentName,
+				CurrentRepeatIndex + 1,
+				*DateStr,
+				*TimeStr
+			);
+			
+			Profiler->BeginCapture(NumFrames, CaptureDestination, FinalFileName);
 			bOwnCapture = true;
 		}
 	}
