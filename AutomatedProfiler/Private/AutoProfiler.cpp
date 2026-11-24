@@ -7,10 +7,12 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
-
+#include "HAL/IConsoleManager.h"
 #if WITH_EDITOR
 #include "Editor.h"
 #endif
+
+FOnProfilerReady AAutoProfiler::OnProfilerReady;
 
 // Sets default values
 AAutoProfiler::AAutoProfiler()
@@ -25,17 +27,10 @@ void AAutoProfiler::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// Init camera and spline components
 	CameraComp = FindComponentByClass<UCameraComponent>();
 	SplineComp = FindComponentByClass<USplineComponent>();
 	bPendingPIEViewTarget = GetWorld()->WorldType == EWorldType::PIE && IsValid(CameraComp);
-
-	// Running the first scenario for now
-	if (!Scenarios.IsEmpty())
-	{
-		ApplyCVarCommands(Scenarios[CurrentScenarioIndex].CVarCommands);
-		SetDataLayerState(Scenarios[CurrentScenarioIndex].DataLayer);
-	}
-	
 
 	if (IsValid(CameraComp) && IsValid(SplineComp))
 	{
@@ -43,7 +38,7 @@ void AAutoProfiler::BeginPlay()
 		MakeCameraFollowSpline(*CameraComp, *SplineComp, 0);
 	}
 	
-	UE_LOG(LogTemp, Display, TEXT("Current Index: %d"), CurrentScenarioIndex);
+	OnProfilerReady.Broadcast(this);
 }
 
 void AAutoProfiler::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -57,6 +52,27 @@ void AAutoProfiler::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
+void AAutoProfiler::StartScenario(int32 Index)
+{
+	if (bScenarioStarted)
+	{
+		return;
+	}
+
+	if (!Scenarios.IsValidIndex(Index))
+	{
+		return;
+	}
+
+	CurrentScenarioIndex = Index;
+
+	const FProfilerScenario& Scenario = Scenarios[CurrentScenarioIndex];
+
+	ApplyCVarCommands(Scenario.CVars);
+	SetDataLayerState(Scenario.DataLayer);
+
+	bScenarioStarted = true;
+}
 
 // Called every frame
 void AAutoProfiler::Tick(float DeltaTime)
@@ -64,6 +80,7 @@ void AAutoProfiler::Tick(float DeltaTime)
 
 	Super::Tick(DeltaTime);
 
+	if (!bScenarioStarted) return;
 	if (!IsValid(CameraComp) || !IsValid(SplineComp)) return;
 
 	switch (CurrentState)
@@ -214,15 +231,20 @@ bool AAutoProfiler::IsWarmUpComplete(float WarmUpElapsed)
 	return WarmUpElapsed >= WarmUpDuration;
 }
 
-void AAutoProfiler::ApplyCVarCommands(const TArray<FString>& CVars)
+void AAutoProfiler::ApplyCVarCommands(const TMap<FString, FString>& CVars)
 {
-	if (!GEngine) return;
-	
-	for (const FString& Cvar : CVars)
+	for (const auto& Pair : CVars)
 	{
+		IConsoleVariable* CVar =
+			IConsoleManager::Get().FindConsoleVariable(*Pair.Key);
 
-		GEngine->Exec(GetWorld(), *Cvar);
-	
+		if (!CVar)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("CVar not found: %s"), *Pair.Key);
+			continue;
+		}
+
+		CVar->Set(*Pair.Value, ECVF_SetByConsole);
 	}
 }
 
@@ -263,7 +285,3 @@ bool AAutoProfiler::IsStreamingReady()
 	
 }
 
-void AAutoProfiler::SetNextScenarioIndex(int32 Index)
-{
-	CurrentScenarioIndex = Index;
-}

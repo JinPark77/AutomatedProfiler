@@ -27,11 +27,13 @@ struct FProfilerScenario
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	FString ScenarioName;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	TArray<FString> CVarCommands;
+	TMap<FString, FString> CVars;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	TObjectPtr<UDataLayerAsset> DataLayer;
 };
 
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnProfilerReady, AAutoProfiler*)
 
 
 UCLASS()
@@ -50,7 +52,7 @@ public:
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	void SetNextScenarioIndex(int32 Index);
+	void StartScenario(int32 Index);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float MoveSpeed = 500.f;
@@ -62,10 +64,12 @@ public:
 	FString Filename = FString("");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	int NumFrames = -1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "1"))
+	int32 RepeatScenarios = 1;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	TArray<FProfilerScenario> Scenarios;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	int CurrentScenarioIndex = 0;
+
+	static FOnProfilerReady OnProfilerReady;
 	
 private:
 	UCameraComponent* CameraComp = nullptr;
@@ -80,18 +84,20 @@ private:
 	bool bCaptureStartRequested = false;
 	bool bCaptureCompleted = false;
 
+	int CurrentScenarioIndex = INDEX_NONE;
+	bool bScenarioStarted = false;
 
 
-	
 	void SwitchPIECamera(UCameraComponent* CameraComponent);
 	bool MakeCameraFollowSpline(UCameraComponent& CameraComponent, USplineComponent& SplineComponent, float Time);
 	void CaptureCSVProfile();
 	void EndCaptureCSVProfile();
 	bool IsWarmUpComplete(float WarmUpElapsedTime);
-	void ApplyCVarCommands(const TArray<FString>& CVars);
+	void ApplyCVarCommands(const TMap<FString, FString>& CVars);
 	void SetDataLayerState(UDataLayerAsset* DataLayerAsset);
 	bool IsDataLayerActivated(UDataLayerAsset* DataLayerAsset);
 	bool IsStreamingReady();
+	
 };
 
 
