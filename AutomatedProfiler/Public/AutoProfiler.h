@@ -90,7 +90,7 @@ private:
 
 
 	void SwitchPIECamera(UCameraComponent* CameraComponent);
-	bool MakeCameraFollowSpline(UCameraComponent& CameraComponent, USplineComponent& SplineComponent, float Time);
+	float MakeCameraFollowSpline(UCameraComponent& CameraComponent, USplineComponent& SplineComponent, float Time);
 	void CaptureCSVProfile();
 	void EndCaptureCSVProfile();
 	bool IsWarmUpComplete(float WarmUpElapsedTime);

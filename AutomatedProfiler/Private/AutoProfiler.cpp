@@ -12,6 +12,8 @@
 #include "Editor.h"
 #endif
 
+CSV_DEFINE_CATEGORY(AutoProfiler, true);
+
 FOnProfilerReady AAutoProfiler::OnProfilerReady;
 
 // Sets default values
@@ -116,6 +118,7 @@ void AAutoProfiler::Tick(float DeltaTime)
 
 	case EAutoProfilerState::Capturing:
 		{
+#if CSV_PROFILER
 			if (!bCaptureStartRequested)
 			{
 				CaptureCSVProfile();
@@ -124,12 +127,23 @@ void AAutoProfiler::Tick(float DeltaTime)
 				{
 					bCaptureStartRequested = true;
 				}
-			}
 
+				// The profiler processes the start request at the next frame boundary.
+				break;
+			}
+#endif
+
+			const float SplineDistance = MakeCameraFollowSpline(*CameraComp, *SplineComp, MovementElapsedTime);
 			MovementElapsedTime += DeltaTime;
-			bool bReachedEnd = MakeCameraFollowSpline(*CameraComp, *SplineComp, MovementElapsedTime);
-			if (bReachedEnd)
+#if CSV_PROFILER
+			if (bOwnCapture && FCsvProfiler::Get()->IsCapturing())
 			{
+				CSV_CUSTOM_STAT(AutoProfiler, SplineDist, SplineDistance, ECsvCustomStatOp::Set);
+			}
+#endif
+			if (SplineDistance >= SplineComp->GetSplineLength())
+			{
+				EndCaptureCSVProfile();
 				CurrentState = EAutoProfilerState::Saving;
 			}
 	
@@ -138,6 +152,14 @@ void AAutoProfiler::Tick(float DeltaTime)
 
 	case EAutoProfilerState::Saving:
 		{
+#if CSV_PROFILER
+			// The CSV profiler can still collect the frame after the stop request.
+			if (bCaptureCompleted && CaptureResult.IsValid() && !CaptureResult.IsReady()
+				&& FCsvProfiler::Get()->IsCapturing())
+			{
+				CSV_CUSTOM_STAT(AutoProfiler, SplineDist, SplineComp->GetSplineLength(), ECsvCustomStatOp::Set);
+			}
+#endif
 			if (!bCaptureCompleted)
 			{
 				EndCaptureCSVProfile();
@@ -160,6 +182,8 @@ void AAutoProfiler::Tick(float DeltaTime)
 					GEditor->RequestEndPlayMap();
 				}
 			}
+
+			
 #endif
 			break;
 		}
@@ -181,7 +205,7 @@ void AAutoProfiler::SwitchPIECamera(UCameraComponent* CameraComponent)
 	}
 }
 
-bool AAutoProfiler::MakeCameraFollowSpline(UCameraComponent& CameraComponent, USplineComponent& SplineComponent ,float Time)
+float AAutoProfiler::MakeCameraFollowSpline(UCameraComponent& CameraComponent, USplineComponent& SplineComponent, float Time)
 {
 	const float SplineLen = SplineComponent.GetSplineLength();
 	float Distance = Time * MoveSpeed;
@@ -194,7 +218,7 @@ bool AAutoProfiler::MakeCameraFollowSpline(UCameraComponent& CameraComponent, US
 	CameraComponent.SetWorldLocation(CurrentLoc + CamZOffset);
 	CameraComponent.SetWorldRotation(CurrentRot);
 	
-	return Distance >= SplineLen;
+	return Distance;
 }
 
 void AAutoProfiler::CaptureCSVProfile()
