@@ -152,6 +152,8 @@ void UBenchmarkController::EndBenchmarkSession()
 	NumScenarios = 0;
 	NumRepeat = 1;
 
+	UpdateSessionOutputDirectoryToReport();
+
 	UE_LOG(LogTemp, Display, TEXT("Completed Benchmark Session"));
 }
 
@@ -223,8 +225,6 @@ bool UBenchmarkController::CreateSessionOutputDirectory()
 		)
 	);
 	
-	UpdateSessionOutputDirectoryToReport();
-	
 	return IFileManager::Get().MakeDirectory(
 		*SessionOutputDirectory,
 		true
@@ -235,6 +235,6 @@ void UBenchmarkController::UpdateSessionOutputDirectoryToReport()
 {
 	if (UReportController* ReportController = GEditor ? GEditor->GetEditorSubsystem<UReportController>() : nullptr)
 	{
-		ReportController->SetSessionOutputDirectory(*SessionOutputDirectory);
+		ReportController->SetSessionOutputDirectory(SessionOutputDirectory);
 	}
 }

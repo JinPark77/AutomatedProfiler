@@ -6,7 +6,6 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformProcess.h"
-#include "Runtime/Datasmith/CADKernel/Base/Public/Core/Types.h"
 
 void UReportController::SetConfig(FBenchmarkReportConfig InConfig)
 {
@@ -15,7 +14,7 @@ void UReportController::SetConfig(FBenchmarkReportConfig InConfig)
 
 void UReportController::SetSessionOutputDirectory(FString InOutputDirectory)
 {
-	SessionOutputDirectory = MoveTemp(InOutputDirectory);
+	Config.SessionOutputDirectory = MoveTemp(InOutputDirectory);
 }
 
 const FBenchmarkReportConfig& UReportController::GetConfig() const
@@ -25,6 +24,8 @@ const FBenchmarkReportConfig& UReportController::GetConfig() const
 
 void UReportController::RequestReport()
 {
+	if (ReporterStatus == EReporterStatus::Generating) return;
+	
 	const FBenchmarkReportConfig RequestedConfig = Config;
 	const FConfigToExport& ConfigToExport = RequestedConfig.ExportConfig;
 	
@@ -39,22 +40,40 @@ void UReportController::RequestReport()
 		ConfigToExport.ThresholdPercentage,
 		*ConfigToExport.BaselineName);
 
+	ReporterStatus = EReporterStatus::Generating;
 	ReportRequested.Broadcast(RequestedConfig);
 	
 	FString OutputString;
 	FString ConfigPath;
-	if (SerializeConfig(ConfigToExport, OutputString))
+
+	if (!SerializeConfig(ConfigToExport, OutputString))
 	{
-		if (ExportJSONConfig(ConfigToExport, OutputString, SessionOutputDirectory, ConfigPath))
-		{
-			LaunchPythonAnalysis(SessionOutputDirectory, ConfigPath);
-		}
+		ReporterStatus = EReporterStatus::Failed;
+		return;
+	}
+
+	if (!ExportJSONConfig(ConfigToExport, OutputString, RequestedConfig.SessionOutputDirectory,ConfigPath))
+	{
+		ReporterStatus = EReporterStatus::Failed;
+		return;
+	}
+
+	if (!LaunchPythonAnalysis(RequestedConfig.SessionOutputDirectory, ConfigPath))
+	{
+		ReporterStatus = EReporterStatus::Failed;
+		return;
 	}
 }
 
 FOnBenchmarkReportRequested& UReportController::OnReportRequested()
 {
 	return ReportRequested;
+}
+
+void UReportController::Deinitialize()
+{
+	ShutDownPythonProcess();
+	Super::Deinitialize();
 }
 
 bool UReportController::SerializeConfig(const FConfigToExport& Configuration, FString& OutString)
@@ -109,24 +128,11 @@ bool UReportController::ExportJSONConfig(const FConfigToExport& Configuration, c
 	}
 
 	UE_LOG(LogTemp, Display, TEXT("Successfully Saved Config"));
-
 	return true;
 }
 
 bool UReportController::LaunchPythonAnalysis(const FString& SessionDirectory,  const FString& ConfigPath)
 {
-	if (PythonProcessHandle.IsValid())
-	{
-		if (FPlatformProcess::IsProcRunning(PythonProcessHandle))
-		{
-			UE_LOG(LogTemp,Warning, TEXT("Python analysis is already running"))
-			return false;
-		}
-
-		FPlatformProcess::CloseProc(PythonProcessHandle);
-		PythonProcessHandle.Reset();
-	}
-	
 	const FString AnalyzerDirectory = FPaths::ConvertRelativePathToFull(
 		FPaths::Combine(FPaths::ProjectDir(),TEXT("PerformanceAnalyzer")));
 
@@ -134,7 +140,18 @@ bool UReportController::LaunchPythonAnalysis(const FString& SessionDirectory,  c
 	const FString ScriptPath = FPaths::Combine(AnalyzerDirectory,TEXT("main.py"));
 
 	const FString Arguments = FString::Printf(
-	TEXT("\"%s\" --session-dir \"%s\" --config \"%s\""), *ScriptPath, *SessionDirectory, *ConfigPath);
+	TEXT("-u \"%s\" --session-dir \"%s\" --config \"%s\""), *ScriptPath, *SessionDirectory, *ConfigPath);
+
+	const bool bPipeCreated = FPlatformProcess::CreatePipe(ReadPipe, WritePipe);
+
+	if (!bPipeCreated)
+	{
+		CleanupPythonProcess();
+		ReporterStatus = EReporterStatus::Failed;
+		
+		UE_LOG(LogTemp, Error, TEXT("Failed to create python output pipe"));
+		return false;
+	}
 
 	PythonProcessHandle = FPlatformProcess::CreateProc(
 	*PythonExecutablePath,
@@ -145,10 +162,13 @@ bool UReportController::LaunchPythonAnalysis(const FString& SessionDirectory,  c
 	nullptr,
 	0,
 	*AnalyzerDirectory,
-	nullptr);
+	WritePipe);
 
 	if (!PythonProcessHandle.IsValid())
 	{
+		CleanupPythonProcess();
+		ReporterStatus = EReporterStatus::Failed;
+		
 		UE_LOG(LogTemp, Error, TEXT("Failed To Launch Python Analysis"))
 		return false;
 	}
@@ -174,25 +194,84 @@ bool UReportController::MonitorPythonProcess(float DeltaTime)
 	{
 		return false;
 	}
+	
+	ReadPythonOutput();
+	
 	if(FPlatformProcess::IsProcRunning(PythonProcessHandle))
 	{
 		return true;
 	}
-
+	
+	ReadPythonOutput();
+	
 	int32 ReturnCode = 0;
 	const bool bGotReturnCode = FPlatformProcess::GetProcReturnCode(PythonProcessHandle, &ReturnCode);
 	if (!bGotReturnCode)
 	{
+		ReporterStatus = EReporterStatus::Failed;
 		UE_LOG(LogTemp, Error, TEXT("Failed to fetch return code"));
 	}
 	else if (ReturnCode == 0)
 	{
+		ReporterStatus = EReporterStatus::Completed;
 		UE_LOG(LogTemp, Log, TEXT("Python analysis completed successfully"));
 	}
 	else
 	{
+		ReporterStatus = EReporterStatus::Failed;
 		UE_LOG(LogTemp, Log, TEXT("Python analysis exited with exit code : %d"), ReturnCode);
 	}
 	
+	CleanupPythonProcess();
+	ProcessTickerHandle.Reset();
 	return false;
+}
+
+void UReportController::ReadPythonOutput()
+{
+	if (ReadPipe == nullptr) return;
+	
+	const FString PythonOutput = FPlatformProcess::ReadPipe(ReadPipe);
+	if (!PythonOutput.IsEmpty())
+	{
+		UE_LOG(LogTemp, Log, TEXT("[Python] : %s"), *PythonOutput);
+	}
+}
+
+void UReportController::CleanupPythonProcess()
+{
+	if (PythonProcessHandle.IsValid())
+	{
+		FPlatformProcess::CloseProc(PythonProcessHandle);
+		PythonProcessHandle.Reset();
+	}
+
+	if (ReadPipe != nullptr || WritePipe != nullptr)
+	{
+		FPlatformProcess::ClosePipe(ReadPipe,WritePipe);
+
+		ReadPipe = nullptr;
+		WritePipe = nullptr;
+	}
+}
+
+void UReportController::ShutDownPythonProcess()
+{
+	// Stop monitoring
+	if (ProcessTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(ProcessTickerHandle);
+		ProcessTickerHandle.Reset();
+	}
+
+	// Terminate process if still running 
+	if (PythonProcessHandle.IsValid())
+	{
+		if (FPlatformProcess::IsProcRunning(PythonProcessHandle))
+		{
+			FPlatformProcess::TerminateProc(PythonProcessHandle, true);
+		}
+	}
+
+	CleanupPythonProcess();
 }

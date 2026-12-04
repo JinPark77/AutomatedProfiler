@@ -199,6 +199,26 @@ namespace
 			];
 		}
 
+		void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
+		{
+			SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+			UReportController* ReportController = GEditor ? GEditor->GetEditorSubsystem<UReportController>() : nullptr;
+			if (!ReportController)
+			{
+				return;
+			}
+
+			const EReporterStatus Status = ReportController->GetReportStatus();
+			if (Status == EReporterStatus::NotReady || Status == EReporterStatus::Idle)
+			{
+				const EReporterStatus Readiness = HasReportInputs() ? EReporterStatus::Idle : EReporterStatus::NotReady;
+				if (Status != Readiness)
+				{
+					ReportController->SetReportStatus(Readiness);
+				}
+			}
+		}
 	private:
 		TSharedRef<SWidget> MakeNumberInput(const FText& Label, float SBenchmarkPanel::* Field, float Minimum)
 		{
@@ -297,11 +317,28 @@ namespace
 			return FReply::Handled();
 		}
 
+		bool HasReportInputs() const
+		{
+			if (!CanEditInputs() || !SelectedPreset.IsValid())
+			{
+				return false;
+			}
+
+			const UReportController* ReportController = GEditor->GetEditorSubsystem<UReportController>();
+			return ReportController && !ReportController->GetConfig().SessionOutputDirectory.IsEmpty();
+		}
 		bool CanGenerateReport() const
 		{
-			const UBenchmarkController* Controller = GetController();
-			return CanEditInputs() && SelectedPreset.IsValid() && !Controller->SessionOutputDirectory.IsEmpty()
-				&& GEditor->GetEditorSubsystem<UReportController>();
+			if (!HasReportInputs())
+			{
+				return false;
+			}
+
+			const UReportController* ReportController =
+				GEditor->GetEditorSubsystem<UReportController>();
+
+			return ReportController
+				&& ReportController->GetReportStatus() != EReporterStatus::Generating;
 		}
 
 		FReply GenerateReport()
@@ -309,9 +346,6 @@ namespace
 			if (CanGenerateReport())
 			{
 				UReportController* ReportController = GEditor->GetEditorSubsystem<UReportController>();
-				FBenchmarkReportConfig Config = ReportController->GetConfig();
-				Config.SessionOutputDirectory = GetController()->SessionOutputDirectory;
-				ReportController->SetConfig(MoveTemp(Config));
 				ReportController->RequestReport();
 			}
 			return FReply::Handled();

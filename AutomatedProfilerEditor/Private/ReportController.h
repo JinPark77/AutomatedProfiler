@@ -22,6 +22,16 @@ struct FBenchmarkReportConfig
 	FConfigToExport ExportConfig;
 };
 
+enum class EReporterStatus : uint8
+{
+	NotReady,
+	Idle,
+	Generating,
+	Completed,
+	Failed
+};
+
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnBenchmarkReportRequested, const FBenchmarkReportConfig&);
 
 UCLASS()
@@ -35,13 +45,22 @@ public:
 	const FBenchmarkReportConfig& GetConfig() const;
 	void RequestReport();
 	FOnBenchmarkReportRequested& OnReportRequested();
+	
+	EReporterStatus GetReportStatus() const { return ReporterStatus; }
+	void SetReportStatus(EReporterStatus InReportStatus) { ReporterStatus = InReportStatus; };
+
+	virtual void Deinitialize() override;
 
 private:
 	FBenchmarkReportConfig Config;
 	FOnBenchmarkReportRequested ReportRequested;
-	FString SessionOutputDirectory;
 	FProcHandle PythonProcessHandle;
 	FTSTicker::FDelegateHandle ProcessTickerHandle;
+
+	void* ReadPipe = nullptr;
+	void* WritePipe = nullptr;
+
+	EReporterStatus ReporterStatus = EReporterStatus::Idle;
 	
 	bool SerializeConfig(const FConfigToExport& Configuration, FString& OutString);
 	bool ExportJSONConfig(const FConfigToExport& Configuration, const FString& OutputString, const FString& SessionDirectory, FString& OutConfigPath);
@@ -49,4 +68,8 @@ private:
 
 	void StartProcessMonitoring();
 	bool MonitorPythonProcess(float DeltaTime);
+
+	void ReadPythonOutput();
+	void CleanupPythonProcess();
+	void ShutDownPythonProcess();
 };
