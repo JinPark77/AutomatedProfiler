@@ -6,6 +6,6 @@ public class AutomatedProfilerEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.Add("AutomatedProfiler");
-		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "EditorSubsystem", "UnrealEd"});
+		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "EditorSubsystem", "UnrealEd", "Slate", "SlateCore", "ToolMenus", "PropertyEditor", "InputCore", "Json"});
 	}
 }

@@ -6,6 +6,7 @@
 #include "Misc/DateTime.h"
 #include "HAL/FileManager.h"
 #include "Editor.h"
+#include "ReportController.h"
 
 void UBenchmarkController::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -221,9 +222,19 @@ bool UBenchmarkController::CreateSessionOutputDirectory()
 			Timestamp
 		)
 	);
-
+	
+	UpdateSessionOutputDirectoryToReport();
+	
 	return IFileManager::Get().MakeDirectory(
 		*SessionOutputDirectory,
 		true
 	);
+}
+
+void UBenchmarkController::UpdateSessionOutputDirectoryToReport()
+{
+	if (UReportController* ReportController = GEditor ? GEditor->GetEditorSubsystem<UReportController>() : nullptr)
+	{
+		ReportController->SetSessionOutputDirectory(*SessionOutputDirectory);
+	}
 }

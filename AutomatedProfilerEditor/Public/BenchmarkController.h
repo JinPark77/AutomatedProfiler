@@ -55,4 +55,5 @@ private:
 	void SaveOriginalCVarStates(const AAutoProfiler& Profiler);
 	void RestoreOriginalCVarStates();
 	bool CreateSessionOutputDirectory();
+	void UpdateSessionOutputDirectoryToReport();
 };
