@@ -54,7 +54,7 @@ void AAutoProfiler::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void AAutoProfiler::StartScenario(int32 Index, int32 RepeatIndex, const FString& OutputDir)
+void AAutoProfiler::StartScenario(int32 Index, int32 RepeatIndex, const FString& OutputDir, bool bInCaptureCSV)
 {
 	if (bScenarioStarted)
 	{
@@ -69,6 +69,11 @@ void AAutoProfiler::StartScenario(int32 Index, int32 RepeatIndex, const FString&
 	CurrentScenarioIndex = Index;
 	CurrentRepeatIndex = RepeatIndex;
 	CaptureDestination = OutputDir;
+	bCaptureCSV = bInCaptureCSV;
+	if (!bCaptureCSV)
+	{
+		bPendingPIEViewTarget = GetWorld()->WorldType == EWorldType::PIE && IsValid(CameraComp);
+	}
 
 	const FProfilerScenario& Scenario = Scenarios[CurrentScenarioIndex];
 
@@ -86,6 +91,10 @@ void AAutoProfiler::Tick(float DeltaTime)
 
 	if (!bScenarioStarted) return;
 	if (!IsValid(CameraComp) || !IsValid(SplineComp)) return;
+	if (!bCaptureCSV)
+	{
+		SwitchPIECamera(CameraComp);
+	}
 
 	switch (CurrentState)
 	{
@@ -119,7 +128,7 @@ void AAutoProfiler::Tick(float DeltaTime)
 	case EAutoProfilerState::Capturing:
 		{
 #if CSV_PROFILER
-			if (!bCaptureStartRequested)
+			if (bCaptureCSV && !bCaptureStartRequested)
 			{
 				CaptureCSVProfile();
 
@@ -143,8 +152,15 @@ void AAutoProfiler::Tick(float DeltaTime)
 #endif
 			if (SplineDistance >= SplineComp->GetSplineLength())
 			{
-				EndCaptureCSVProfile();
-				CurrentState = EAutoProfilerState::Saving;
+				if (bCaptureCSV)
+				{
+					EndCaptureCSVProfile();
+					CurrentState = EAutoProfilerState::Saving;
+				}
+				else
+				{
+					CurrentState = EAutoProfilerState::Completed;
+				}
 			}
 	
 			break;
@@ -175,7 +191,7 @@ void AAutoProfiler::Tick(float DeltaTime)
 	case EAutoProfilerState::Completed:
 		{
 #if WITH_EDITOR
-			if (GetWorld()->WorldType == EWorldType::PIE && CaptureResult.IsValid())
+			if (GetWorld()->WorldType == EWorldType::PIE && (!bCaptureCSV || CaptureResult.IsValid()))
 			{
 				if (GEditor)
 				{

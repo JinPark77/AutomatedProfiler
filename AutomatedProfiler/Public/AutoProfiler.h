@@ -52,7 +52,7 @@ public:
 	// Called every frame
 	virtual void Tick(float DeltaTime) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
-	void StartScenario(int32 Index, int32 RepeatIndex, const FString& OutputDir);
+	void StartScenario(int32 Index, int32 RepeatIndex, const FString& OutputDir, bool bInCaptureCSV = true);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float MoveSpeed = 500.f;
@@ -83,6 +83,7 @@ private:
 	int CurrentScenarioIndex = INDEX_NONE;
 	int CurrentRepeatIndex = INDEX_NONE;
 	bool bScenarioStarted = false;
+	bool bCaptureCSV = true;
 	
 	FString CaptureDestination =  FString("");
 	FString Filename = FString("");

@@ -28,6 +28,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Benchmark")
 	void StartBenchmarkSession(AAutoProfiler* Profiler);
+	void StartCameraTest(AAutoProfiler* Profiler);
 	
 	UFUNCTION(BlueprintCallable, Category = "Benchmark")
 	void StartPIE();
@@ -47,6 +48,8 @@ public:
 	FString SessionOutputDirectory;
 	
 private:
+	bool bIsCameraTest = false;
+	FGuid CameraTestActorGuid;
 	TMap<FString, FCVarSnapshot> OriginalCVarStates;
 	
 	void OnPIEEnded(bool bIsSimulating);

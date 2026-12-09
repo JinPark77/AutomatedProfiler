@@ -59,6 +59,33 @@ void UBenchmarkController::StartBenchmarkSession(
 	StartPIE();
 }
 
+void UBenchmarkController::StartCameraTest(AAutoProfiler* Profiler)
+{
+	if (!GEditor || GEditor->IsPlaySessionInProgress() || bIsBenchmarkSessionRunning
+		|| !IsValid(Profiler) || Profiler->GetWorld() != GEditor->GetEditorWorldContext().World()
+		|| Profiler->Scenarios.IsEmpty())
+	{
+		return;
+	}
+
+	if (!Profiler->FindComponentByClass<UCameraComponent>() || !Profiler->FindComponentByClass<USplineComponent>())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Test Camera requires camera and spline components on the selected profiler"));
+		return;
+	}
+
+	CameraTestActorGuid = Profiler->GetActorInstanceGuid();
+	bIsCameraTest = true;
+	bIsBenchmarkSessionRunning = true;
+	CurrentRunIndex = 0;
+	NumScenarios = 1;
+	NumRepeat = 1;
+	TotalRuns = 1;
+
+	SaveOriginalCVarStates(*Profiler);
+	StartPIE();
+}
+
 void UBenchmarkController::StartPIE()
 {
 	if (!GEditor) return;
@@ -121,6 +148,10 @@ void UBenchmarkController::OnProfilerReady(
 {
 	if (!IsValid(Profiler)) return;
 	if (!bIsBenchmarkSessionRunning) return;
+	if (bIsCameraTest && Profiler->GetActorInstanceGuid() != CameraTestActorGuid)
+	{
+		return;
+	}
 
 	RestoreOriginalCVarStates();
 
@@ -137,7 +168,7 @@ void UBenchmarkController::OnProfilerReady(
 		TotalRuns
 	);
 
-	Profiler->StartScenario(ScenarioIndex, RepeatIndex, SessionOutputDirectory);
+	Profiler->StartScenario(ScenarioIndex, RepeatIndex, bIsCameraTest ? FString() : SessionOutputDirectory, !bIsCameraTest);
 }
 
 void UBenchmarkController::EndBenchmarkSession()
@@ -152,7 +183,12 @@ void UBenchmarkController::EndBenchmarkSession()
 	NumScenarios = 0;
 	NumRepeat = 1;
 
-	UpdateSessionOutputDirectoryToReport();
+	if (!bIsCameraTest)
+	{
+		UpdateSessionOutputDirectoryToReport();
+	}
+	bIsCameraTest = false;
+	CameraTestActorGuid.Invalidate();
 
 	UE_LOG(LogTemp, Display, TEXT("Completed Benchmark Session"));
 }
@@ -163,7 +199,7 @@ void UBenchmarkController::SaveOriginalCVarStates(
 {
 	OriginalCVarStates.Empty();
 
-	for (const FProfilerScenario& Scenario : Profiler.Scenarios)
+	for (const FProfilerScenario& Scenario : MakeArrayView(Profiler.Scenarios).Left(NumScenarios))
 	{
 		for (const auto& Pair : Scenario.CVars)
 		{
