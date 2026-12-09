@@ -596,7 +596,7 @@ namespace
 				GEditor->GetEditorSubsystem<UReportController>();
 
 			return ReportController
-				&& ReportController->GetReportStatus() != EReporterStatus::Generating;
+				&& !ReportController->IsReportInProgress();
 		}
 
 		FReply GenerateReport()

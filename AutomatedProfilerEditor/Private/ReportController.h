@@ -46,6 +46,7 @@ public:
 	void RequestReport();
 	FOnBenchmarkReportRequested& OnReportRequested();
 	
+	bool IsReportInProgress() const { return ReporterStatus == EReporterStatus::Generating || PythonProcessHandle.IsValid(); }
 	EReporterStatus GetReportStatus() const { return ReporterStatus; }
 	void SetReportStatus(EReporterStatus InReportStatus) { ReporterStatus = InReportStatus; };
 
@@ -55,12 +56,13 @@ private:
 	FBenchmarkReportConfig Config;
 	FOnBenchmarkReportRequested ReportRequested;
 	FProcHandle PythonProcessHandle;
+	FString ActiveReportSessionDirectory;
 	FTSTicker::FDelegateHandle ProcessTickerHandle;
 
 	void* ReadPipe = nullptr;
 	void* WritePipe = nullptr;
 
-	EReporterStatus ReporterStatus = EReporterStatus::Idle;
+	EReporterStatus ReporterStatus = EReporterStatus::NotReady;
 	
 	bool SerializeConfig(const FConfigToExport& Configuration, FString& OutString);
 	bool ExportJSONConfig(const FConfigToExport& Configuration, const FString& OutputString, const FString& SessionDirectory, FString& OutConfigPath);

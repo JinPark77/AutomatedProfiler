@@ -14,7 +14,11 @@ void UReportController::SetConfig(FBenchmarkReportConfig InConfig)
 
 void UReportController::SetSessionOutputDirectory(FString InOutputDirectory)
 {
-	Config.SessionOutputDirectory = MoveTemp(InOutputDirectory);
+	if (Config.SessionOutputDirectory != InOutputDirectory)
+	{
+		Config.SessionOutputDirectory = MoveTemp(InOutputDirectory);
+		ReporterStatus = EReporterStatus::NotReady;
+	}
 }
 
 const FBenchmarkReportConfig& UReportController::GetConfig() const
@@ -24,7 +28,7 @@ const FBenchmarkReportConfig& UReportController::GetConfig() const
 
 void UReportController::RequestReport()
 {
-	if (ReporterStatus == EReporterStatus::Generating) return;
+	if (IsReportInProgress() || Config.SessionOutputDirectory.IsEmpty()) return;
 	
 	const FBenchmarkReportConfig RequestedConfig = Config;
 	const FConfigToExport& ConfigToExport = RequestedConfig.ExportConfig;
@@ -175,6 +179,7 @@ bool UReportController::LaunchPythonAnalysis(const FString& SessionDirectory,  c
 	
 	UE_LOG(LogTemp, Log, TEXT("Python Analysis Launched"))
 
+	ActiveReportSessionDirectory = SessionDirectory;
 	StartProcessMonitoring();
 	
 	return true;
@@ -206,19 +211,23 @@ bool UReportController::MonitorPythonProcess(float DeltaTime)
 	
 	int32 ReturnCode = 0;
 	const bool bGotReturnCode = FPlatformProcess::GetProcReturnCode(PythonProcessHandle, &ReturnCode);
+	if (ActiveReportSessionDirectory == Config.SessionOutputDirectory)
+	{
+		ReporterStatus = bGotReturnCode && ReturnCode == 0
+			? EReporterStatus::Completed
+			: EReporterStatus::Failed;
+	}
+
 	if (!bGotReturnCode)
 	{
-		ReporterStatus = EReporterStatus::Failed;
 		UE_LOG(LogTemp, Error, TEXT("Failed to fetch return code"));
 	}
 	else if (ReturnCode == 0)
 	{
-		ReporterStatus = EReporterStatus::Completed;
 		UE_LOG(LogTemp, Log, TEXT("Python analysis completed successfully"));
 	}
 	else
 	{
-		ReporterStatus = EReporterStatus::Failed;
 		UE_LOG(LogTemp, Log, TEXT("Python analysis exited with exit code : %d"), ReturnCode);
 	}
 	
@@ -240,6 +249,8 @@ void UReportController::ReadPythonOutput()
 
 void UReportController::CleanupPythonProcess()
 {
+	ActiveReportSessionDirectory.Reset();
+
 	if (PythonProcessHandle.IsValid())
 	{
 		FPlatformProcess::CloseProc(PythonProcessHandle);
