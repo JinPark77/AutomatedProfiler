@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+// Copyright (c) 2026 Jin Park. All rights reserved.
 
 
 #include "AutoProfiler.h"
@@ -8,6 +8,9 @@
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/Paths.h"
 #if WITH_EDITOR
 #include "Editor.h"
 #endif
@@ -15,6 +18,7 @@
 CSV_DEFINE_CATEGORY(AutoProfiler, true);
 
 FOnProfilerReady AAutoProfiler::OnProfilerReady;
+FOnProfilerRunCompleted AAutoProfiler::OnProfilerRunCompleted;
 
 // Sets default values
 AAutoProfiler::AAutoProfiler()
@@ -32,13 +36,6 @@ void AAutoProfiler::BeginPlay()
 	// Init camera and spline components
 	CameraComp = FindComponentByClass<UCameraComponent>();
 	SplineComp = FindComponentByClass<USplineComponent>();
-	bPendingPIEViewTarget = GetWorld()->WorldType == EWorldType::PIE && IsValid(CameraComp);
-
-	if (IsValid(CameraComp) && IsValid(SplineComp))
-	{
-		SwitchPIECamera(CameraComp);
-		MakeCameraFollowSpline(*CameraComp, *SplineComp, 0);
-	}
 	
 	OnProfilerReady.Broadcast(this);
 }
@@ -70,9 +67,10 @@ void AAutoProfiler::StartScenario(int32 Index, int32 RepeatIndex, const FString&
 	CurrentRepeatIndex = RepeatIndex;
 	CaptureDestination = OutputDir;
 	bCaptureCSV = bInCaptureCSV;
-	if (!bCaptureCSV)
+	bPendingPIEViewTarget = GetWorld()->WorldType == EWorldType::PIE && IsValid(CameraComp);
+	if (IsValid(CameraComp) && IsValid(SplineComp))
 	{
-		bPendingPIEViewTarget = GetWorld()->WorldType == EWorldType::PIE && IsValid(CameraComp);
+		MakeCameraFollowSpline(*CameraComp, *SplineComp, 0);
 	}
 
 	const FProfilerScenario& Scenario = Scenarios[CurrentScenarioIndex];
@@ -80,6 +78,7 @@ void AAutoProfiler::StartScenario(int32 Index, int32 RepeatIndex, const FString&
 	ApplyCVarCommands(Scenario.CVars);
 	SetDataLayerState(Scenario.DataLayer);
 
+	StreamingWaitStartTime = FPlatformTime::Seconds();
 	bScenarioStarted = true;
 }
 
@@ -91,10 +90,7 @@ void AAutoProfiler::Tick(float DeltaTime)
 
 	if (!bScenarioStarted) return;
 	if (!IsValid(CameraComp) || !IsValid(SplineComp)) return;
-	if (!bCaptureCSV)
-	{
-		SwitchPIECamera(CameraComp);
-	}
+	SwitchPIECamera(CameraComp);
 
 	switch (CurrentState)
 	{
@@ -108,9 +104,24 @@ void AAutoProfiler::Tick(float DeltaTime)
 				UE_LOG(LogTemp, Display, TEXT("Streaming data layer ready"));
 				CurrentState = EAutoProfilerState::WarmUp;
 			}
-			else
+			else if (const double WaitSeconds = FPlatformTime::Seconds() - StreamingWaitStartTime;
+				WaitSeconds >= FMath::Max(1.f, StreamingTimeoutSeconds))
 			{
-				UE_LOG(LogTemp, Display, TEXT("Waiting : DataLayer = %d, Streaming= %d"),bIsDataLayerReady, bIsStreamingReady);
+				const FProfilerScenario& Scenario = Scenarios[CurrentScenarioIndex];
+				UE_LOG(LogTemp, Error,
+					TEXT("Scenario '%s' timed out waiting for streaming after %.1f s. Data Layer (%s): %s. World streaming: %s."),
+					*Scenario.ScenarioName, WaitSeconds, *GetNameSafe(Scenario.DataLayer.Get()),
+					bIsDataLayerReady ? TEXT("ready") : TEXT("not activated"),
+					bIsStreamingReady ? TEXT("ready") : TEXT("not completed"));
+
+				bScenarioStarted = false;
+#if WITH_EDITOR
+				// EndPIE cancels the session when no run-completed signal was sent.
+				if (GEditor && GetWorld()->WorldType == EWorldType::PIE)
+				{
+					GEditor->RequestEndPlayMap();
+				}
+#endif
 			}
 			break;
 		}
@@ -149,6 +160,10 @@ void AAutoProfiler::Tick(float DeltaTime)
 			{
 				CSV_CUSTOM_STAT(AutoProfiler, SplineDist, SplineDistance, ECsvCustomStatOp::Set);
 			}
+			else
+			{
+				bOwnCapture = false;
+			}
 #endif
 			if (SplineDistance >= SplineComp->GetSplineLength())
 			{
@@ -175,28 +190,38 @@ void AAutoProfiler::Tick(float DeltaTime)
 			{
 				CSV_CUSTOM_STAT(AutoProfiler, SplineDist, SplineComp->GetSplineLength(), ECsvCustomStatOp::Set);
 			}
-#endif
 			if (!bCaptureCompleted)
 			{
 				EndCaptureCSVProfile();
 			}
 			
-			if (CaptureResult.IsValid() && CaptureResult.IsReady())
+			// A frame-limited capture can finish without a future owned by this actor.
+			FCsvProfiler* Profiler = FCsvProfiler::Get();
+			if (Profiler->IsCapturing() || Profiler->IsWritingFile()
+				|| (CaptureResult.IsValid() && !CaptureResult.IsReady()))
 			{
-				CurrentState = EAutoProfilerState::Completed;
+				break;
 			}
+#endif
+			CurrentState = EAutoProfilerState::Completed;
 			
 			break;
 		}
 	case EAutoProfilerState::Completed:
 		{
 #if WITH_EDITOR
-			if (GetWorld()->WorldType == EWorldType::PIE && (!bCaptureCSV || CaptureResult.IsValid()))
+			if (GetWorld()->WorldType == EWorldType::PIE && GEditor)
 			{
-				if (GEditor)
+				bScenarioStarted = false;
+				if (!bCaptureCSV || (!ExpectedCapturePath.IsEmpty() && IFileManager::Get().FileSize(*ExpectedCapturePath) > 0))
 				{
-					GEditor->RequestEndPlayMap();
+					OnProfilerRunCompleted.Broadcast(this);
 				}
+				else
+				{
+					UE_LOG(LogTemp, Error, TEXT("Benchmark CSV was not saved: %s"), *ExpectedCapturePath);
+				}
+				GEditor->RequestEndPlayMap();
 			}
 
 			
@@ -242,7 +267,7 @@ void AAutoProfiler::CaptureCSVProfile()
 #if CSV_PROFILER
 	if (FCsvProfiler* Profiler = FCsvProfiler::Get())
 	{
-		if (!Profiler->IsCapturing())
+		if (!Profiler->IsCapturing() && !Profiler->IsWritingFile())
 		{
 			FString CurrentName = Scenarios[CurrentScenarioIndex].ScenarioName;
 			FDateTime Now = FDateTime::Now();
@@ -258,6 +283,7 @@ void AAutoProfiler::CaptureCSVProfile()
 				*TimeStr
 			);
 			
+			ExpectedCapturePath = FPaths::Combine(CaptureDestination, FinalFileName);
 			Profiler->BeginCapture(NumFrames, CaptureDestination, FinalFileName);
 			bOwnCapture = true;
 		}

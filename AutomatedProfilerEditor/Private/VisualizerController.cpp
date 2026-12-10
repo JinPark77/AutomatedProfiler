@@ -1,5 +1,6 @@
-#include "VisualizerController.h"
+// Copyright (c) 2026 Jin Park. All rights reserved.
 
+#include "VisualizerController.h"
 #include "BenchmarkVisualizer.h"
 #include "Misc/FileHelper.h"
 #include "Dom/JsonObject.h"
@@ -517,6 +518,7 @@ bool UVisualizerController::GenerateVisualization(const USplineComponent& Spline
 
 	double Diameter = 500.0;
 	int32 GeneratedCount = 0;
+	// The largest overrun in this scenario defines the red end of the absolute color scale.
 	double MaxOverBudgetMs = 0.0;
 	if (Mode == EVisualizationType::Absolute)
 	{

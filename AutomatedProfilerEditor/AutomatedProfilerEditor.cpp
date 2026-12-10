@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+// Copyright (c) 2026 Jin Park. All rights reserved.
 
 #include "AutomatedProfilerEditor.h"
 #include "Private/Benchmark_UI.h"
@@ -9,6 +9,7 @@ class FAutomatedProfilerEditorModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
+		// Register the toolbar and tab once for the editor module's lifetime.
 		Benchmark_UI::Register();
 	}
 

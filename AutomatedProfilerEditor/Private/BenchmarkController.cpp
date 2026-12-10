@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+// Copyright (c) 2026 Jin Park. All rights reserved.
 
 
 #include "BenchmarkController.h"
@@ -6,6 +6,7 @@
 #include "Misc/DateTime.h"
 #include "HAL/FileManager.h"
 #include "Editor.h"
+#include "Engine/Engine.h"
 #include "ReportController.h"
 
 void UBenchmarkController::Initialize(FSubsystemCollectionBase& Collection)
@@ -13,6 +14,7 @@ void UBenchmarkController::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	FEditorDelegates::EndPIE.AddUObject(this, &UBenchmarkController::OnPIEEnded);
 	AAutoProfiler::OnProfilerReady.AddUObject(this, &UBenchmarkController::OnProfilerReady);
+	AAutoProfiler::OnProfilerRunCompleted.AddUObject(this, &UBenchmarkController::OnProfilerRunCompleted);
 }
 
 void UBenchmarkController::Deinitialize()
@@ -20,12 +22,16 @@ void UBenchmarkController::Deinitialize()
 	Super::Deinitialize();
 	FEditorDelegates::EndPIE.RemoveAll(this);
 	AAutoProfiler::OnProfilerReady.RemoveAll(this);
+	AAutoProfiler::OnProfilerRunCompleted.RemoveAll(this);
 }
 
 void UBenchmarkController::StartBenchmarkSession(
 	AAutoProfiler* Profiler)
 {
-	if (bIsBenchmarkSessionRunning || !IsValid(Profiler))
+	if (!GEditor || GEditor->IsPlaySessionInProgress() || bIsBenchmarkSessionRunning
+		|| !IsValid(Profiler) || Profiler->GetWorld() != GEditor->GetEditorWorldContext().World()
+		|| !Profiler->GetActorInstanceGuid().IsValid() || Profiler->Scenarios.IsEmpty()
+		|| !Profiler->FindComponentByClass<UCameraComponent>() || !Profiler->FindComponentByClass<USplineComponent>())
 	{
 		return;
 	}
@@ -51,6 +57,8 @@ void UBenchmarkController::StartBenchmarkSession(
 		return;
 	}
 
+	SelectedProfilerGuid = Profiler->GetActorInstanceGuid();
+	SessionBaselineName = Profiler->Scenarios[0].ScenarioName;
 	CurrentRunIndex = 0;
 	bIsBenchmarkSessionRunning = true;
 
@@ -63,7 +71,7 @@ void UBenchmarkController::StartCameraTest(AAutoProfiler* Profiler)
 {
 	if (!GEditor || GEditor->IsPlaySessionInProgress() || bIsBenchmarkSessionRunning
 		|| !IsValid(Profiler) || Profiler->GetWorld() != GEditor->GetEditorWorldContext().World()
-		|| Profiler->Scenarios.IsEmpty())
+		|| !Profiler->GetActorInstanceGuid().IsValid() || Profiler->Scenarios.IsEmpty())
 	{
 		return;
 	}
@@ -74,7 +82,7 @@ void UBenchmarkController::StartCameraTest(AAutoProfiler* Profiler)
 		return;
 	}
 
-	CameraTestActorGuid = Profiler->GetActorInstanceGuid();
+	SelectedProfilerGuid = Profiler->GetActorInstanceGuid();
 	bIsCameraTest = true;
 	bIsBenchmarkSessionRunning = true;
 	CurrentRunIndex = 0;
@@ -106,7 +114,7 @@ void UBenchmarkController::StartPIE()
 void UBenchmarkController::ScheduleNextPIE()
 {
 	FTSTicker::GetCoreTicker().AddTicker(
-		FTickerDelegate::CreateLambda([this](float DeltaTime)
+		FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime)
 		{
 			if (!GEditor) return false;
 			if (GEditor->PlayWorld)
@@ -131,6 +139,16 @@ void UBenchmarkController::OnPIEEnded(bool bIsSimulating)
 		return;
 	}
 
+	// EndPIE also fires when the user stops a run before it completes.
+	const bool bCompletedRun = bRunCompleted;
+	bRunCompleted = false;
+	ActiveRunProfiler.Reset();
+	if (!bCompletedRun)
+	{
+		EndBenchmarkSession(false);
+		return;
+	}
+
 	CurrentRunIndex++;
 
 	if (CurrentRunIndex < TotalRuns)
@@ -139,7 +157,7 @@ void UBenchmarkController::OnPIEEnded(bool bIsSimulating)
 	}
 	else
 	{
-		EndBenchmarkSession();
+		EndBenchmarkSession(true);
 	}
 }
 
@@ -148,11 +166,14 @@ void UBenchmarkController::OnProfilerReady(
 {
 	if (!IsValid(Profiler)) return;
 	if (!bIsBenchmarkSessionRunning) return;
-	if (bIsCameraTest && Profiler->GetActorInstanceGuid() != CameraTestActorGuid)
+	// Each PIE instance can broadcast readiness. Only start the selected profiler once per run.
+	if (Profiler->GetWorld()->WorldType != EWorldType::PIE
+		|| Profiler->GetActorInstanceGuid() != SelectedProfilerGuid || ActiveRunProfiler.IsValid())
 	{
 		return;
 	}
 
+	ActiveRunProfiler = Profiler;
 	RestoreOriginalCVarStates();
 
 	const int32 ScenarioIndex = CurrentRunIndex % NumScenarios;
@@ -171,7 +192,15 @@ void UBenchmarkController::OnProfilerReady(
 	Profiler->StartScenario(ScenarioIndex, RepeatIndex, bIsCameraTest ? FString() : SessionOutputDirectory, !bIsCameraTest);
 }
 
-void UBenchmarkController::EndBenchmarkSession()
+void UBenchmarkController::OnProfilerRunCompleted(AAutoProfiler* Profiler)
+{
+	if (bIsBenchmarkSessionRunning && ActiveRunProfiler.Get() == Profiler)
+	{
+		bRunCompleted = true;
+	}
+}
+
+void UBenchmarkController::EndBenchmarkSession(bool bCompleted)
 {
 	RestoreOriginalCVarStates();
 	OriginalCVarStates.Empty();
@@ -183,14 +212,16 @@ void UBenchmarkController::EndBenchmarkSession()
 	NumScenarios = 0;
 	NumRepeat = 1;
 
-	if (!bIsCameraTest)
+	// Publish report inputs only after every planned run has completed.
+	if (bCompleted && !bIsCameraTest)
 	{
 		UpdateSessionOutputDirectoryToReport();
 	}
 	bIsCameraTest = false;
-	CameraTestActorGuid.Invalidate();
+	SelectedProfilerGuid.Invalidate();
+	SessionBaselineName.Reset();
 
-	UE_LOG(LogTemp, Display, TEXT("Completed Benchmark Session"));
+	UE_LOG(LogTemp, Display, TEXT("%s Benchmark Session"), bCompleted ? TEXT("Completed") : TEXT("Cancelled"));
 }
 
 
@@ -271,6 +302,9 @@ void UBenchmarkController::UpdateSessionOutputDirectoryToReport()
 {
 	if (UReportController* ReportController = GEditor ? GEditor->GetEditorSubsystem<UReportController>() : nullptr)
 	{
+		FBenchmarkReportConfig Config = ReportController->GetConfig();
+		Config.ExportConfig.BaselineName = SessionBaselineName;
+		ReportController->SetConfig(MoveTemp(Config));
 		ReportController->SetSessionOutputDirectory(SessionOutputDirectory);
 	}
 }

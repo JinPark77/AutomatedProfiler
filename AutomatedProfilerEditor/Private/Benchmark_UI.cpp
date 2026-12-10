@@ -469,6 +469,7 @@ namespace
 					ExportConfig.BottleneckMetrics = Preset.BottleneckMetrics;
 					ExportConfig.StatKeys = Preset.StatKeys;
 				}
+
 				ExportConfig.FrameBudgetMs = 1000.0f / TargetFPS;
 				ExportConfig.SegmentSize = SegmentSize;
 				ExportConfig.SpikeMultiplier = SpikeMultiplier;
@@ -519,19 +520,7 @@ namespace
 		{
 			if (CanStartSession())
 			{
-				AAutoProfiler* Profiler = SelectedProfiler.Get();
-				UBenchmarkController* Controller = GetController();
-				Controller->StartBenchmarkSession(Profiler);
-
-				if (Controller->bIsBenchmarkSessionRunning)
-				{
-					if (UReportController* ReportController = GEditor->GetEditorSubsystem<UReportController>())
-					{
-						FBenchmarkReportConfig Config = ReportController->GetConfig();
-						Config.ExportConfig.BaselineName = Profiler->Scenarios[0].ScenarioName;
-						ReportController->SetConfig(MoveTemp(Config));
-					}
-				}
+				GetController()->StartBenchmarkSession(SelectedProfiler.Get());
 			}
 			return FReply::Handled();
 		}
@@ -678,6 +667,7 @@ namespace
 
 			if (VisualizationScenarioCombo)
 			{
+				// Rebuilding the list can fire the same callback as a user selection.
 				TGuardValue<bool> RefreshGuard(bRefreshingVisualizationScenarios, true);
 				VisualizationScenarioCombo->RefreshOptions();
 				VisualizationScenarioCombo->SetSelectedItem(SelectedVisualizationScenario);

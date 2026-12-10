@@ -33,6 +33,7 @@ private:
 	FVisualizationData VisualizationData;
 
 	FScenarioVisualizationData* FindScenarioData(const FString& ScenarioName, EVisualizationType Mode);
+	// The actor belongs to its level. A strong reference would keep the old world alive during map changes.
 	UPROPERTY(Transient)
 	TWeakObjectPtr<ABenchmarkVisualizer> BenchmarkVisualizerActor;
 

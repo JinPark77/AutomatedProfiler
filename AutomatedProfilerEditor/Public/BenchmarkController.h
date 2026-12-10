@@ -1,4 +1,4 @@
-// Fill out your copyright notice in the Description page of Project Settings.
+// Copyright (c) 2026 Jin Park. All rights reserved.
 
 #pragma once
 
@@ -49,12 +49,16 @@ public:
 	
 private:
 	bool bIsCameraTest = false;
-	FGuid CameraTestActorGuid;
+	FGuid SelectedProfilerGuid;
+	TWeakObjectPtr<AAutoProfiler> ActiveRunProfiler;
+	FString SessionBaselineName;
+	bool bRunCompleted = false;
 	TMap<FString, FCVarSnapshot> OriginalCVarStates;
 	
 	void OnPIEEnded(bool bIsSimulating);
 	void OnProfilerReady(AAutoProfiler* Profiler);
-	void EndBenchmarkSession();
+	void OnProfilerRunCompleted(AAutoProfiler* Profiler);
+	void EndBenchmarkSession(bool bCompleted);
 	void SaveOriginalCVarStates(const AAutoProfiler& Profiler);
 	void RestoreOriginalCVarStates();
 	bool CreateSessionOutputDirectory();

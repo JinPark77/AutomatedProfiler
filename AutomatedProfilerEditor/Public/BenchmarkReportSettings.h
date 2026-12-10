@@ -28,6 +28,7 @@ struct FConfigPreset
 	FReportConfig ReportConfig;
 };
 
+// Named presets supply the metric and statistic lists shown in the report settings.
 UCLASS(BlueprintType)
 class AUTOMATEDPROFILEREDITOR_API UBenchmarkReportSettings : public UDataAsset
 {

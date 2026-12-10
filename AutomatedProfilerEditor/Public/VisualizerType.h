@@ -5,7 +5,7 @@
 struct FScenarioVisualizationData
 {
 	FString ScenarioName;
-
+	
 	TMap<int32, double> SegmentValues;
 	TMap<FString,TMap<int32, double>> MetricValues;
 };

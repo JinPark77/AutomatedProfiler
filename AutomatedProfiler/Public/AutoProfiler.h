@@ -1,5 +1,3 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
 #pragma once
 
 #include "CoreMinimal.h"
@@ -34,6 +32,7 @@ struct FProfilerScenario
 
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnProfilerReady, AAutoProfiler*)
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnProfilerRunCompleted, AAutoProfiler*)
 
 
 UCLASS()
@@ -42,14 +41,11 @@ class AUTOMATEDPROFILER_API AAutoProfiler : public AActor
 	GENERATED_BODY()
 
 public:	
-	// Sets default values for this actor's properties
 	AAutoProfiler();
 protected:
-	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
 
 public:	
-	// Called every frame
 	virtual void Tick(float DeltaTime) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	void StartScenario(int32 Index, int32 RepeatIndex, const FString& OutputDir, bool bInCaptureCSV = true);
@@ -58,6 +54,8 @@ public:
 	float MoveSpeed = 500.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	float WarmUpDuration = 5.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Benchmark", meta = (ClampMin = "1.0", Units = "s"))
+	float StreamingTimeoutSeconds = 30.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	int NumFrames = -1;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ClampMin = "1"))
@@ -66,16 +64,20 @@ public:
 	TArray<FProfilerScenario> Scenarios;
 
 	static FOnProfilerReady OnProfilerReady;
+	static FOnProfilerRunCompleted OnProfilerRunCompleted;
 	
 private:
 	UCameraComponent* CameraComp = nullptr;
 	USplineComponent* SplineComp = nullptr;
 	bool bPendingPIEViewTarget = false;
 	TSharedFuture<FString> CaptureResult;
+	FString ExpectedCapturePath;
 	float MovementElapsedTime = 0.f;
 	float WarmUpElapsedTime = 0.f;
+	double StreamingWaitStartTime = 0.0;
 	EAutoProfilerState CurrentState = EAutoProfilerState::WaitingForStreaming;
 	
+	// The CSV profiler is process-wide. Only stop captures requested by this actor.
 	bool bOwnCapture = false;
 	bool bCaptureStartRequested = false;
 	bool bCaptureCompleted = false;

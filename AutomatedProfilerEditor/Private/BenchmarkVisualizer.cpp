@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Jin Park. All rights reserved.
+
+
 #include "BenchmarkVisualizer.h"
 #include "Runtime/Engine/Classes/Components/InstancedStaticMeshComponent.h"
 #include "UObject/ConstructorHelpers.h"
@@ -59,6 +62,7 @@ void ABenchmarkVisualizer::ClearSegments()
 
 void ABenchmarkVisualizer::SetInstanceColor(int32 InstanceIndex, const FLinearColor& Color)
 {
+	// The material reads RGB from custom data slots 0–2. Refresh rendering after the final channel.
 	SegmentISM->SetCustomDataValue(InstanceIndex, 0, Color.R, false);
 	SegmentISM->SetCustomDataValue(InstanceIndex, 1, Color.G, false);
 	SegmentISM->SetCustomDataValue(InstanceIndex, 2, Color.B, true);

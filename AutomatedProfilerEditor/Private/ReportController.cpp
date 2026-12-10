@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Jin Park. All rights reserved.
+
 #include "ReportController.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -30,6 +32,7 @@ void UReportController::RequestReport()
 {
 	if (IsReportInProgress() || Config.SessionOutputDirectory.IsEmpty()) return;
 	
+	// Use one snapshot for export and launch while the UI remains editable.
 	const FBenchmarkReportConfig RequestedConfig = Config;
 	const FConfigToExport& ConfigToExport = RequestedConfig.ExportConfig;
 	
@@ -211,6 +214,7 @@ bool UReportController::MonitorPythonProcess(float DeltaTime)
 	
 	int32 ReturnCode = 0;
 	const bool bGotReturnCode = FPlatformProcess::GetProcReturnCode(PythonProcessHandle, &ReturnCode);
+	// An older analysis can finish after the user has captured a new session.
 	if (ActiveReportSessionDirectory == Config.SessionOutputDirectory)
 	{
 		ReporterStatus = bGotReturnCode && ReturnCode == 0
